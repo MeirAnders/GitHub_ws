@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<robot name="fishbot">
+    <!-- base link -->
+    <link name="base_link">
+        <visual>
+            <geometry>
+                <cylinder radius="0.10" length="0.12"/>
+            </geometry>
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <material name="white">
+                <color rgba="1 1 1 0.5"/>
+            </material>
+        </visual>
+    </link>
+
+    <!-- IMU部件 -->
+    <link name="imu_link">
+        <visual>
+            <geometry>
+                <box size="0.02 0.02 0.02"/>
+            </geometry>
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <material name="black">
+                <color rgba="0 0 0 0.5"/>
+            </material>
+        </visual>
+    </link>
+
+    <!-- 激光传感器关节 -->
+    <joint name="imujoint" type="fixed">
+        <parent link="base_link"/>
+        <child link="imu_link"/>
+        <origin xyz="0 0 0.03" rpy="0 0 0"/>
+    </joint>
+</robot>
