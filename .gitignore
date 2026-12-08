@@ -1,0 +1,14 @@
+# ROS2 编译文件
+chapter8_ws/build/
+chapter8_ws/install/
+chapter8_ws/log/
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# Python 虚拟环境
+.venv/
+
+# IDE 配置
+.idea/
