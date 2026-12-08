@@ -16,14 +16,21 @@ def main():
     goal_pose.pose.position.y = 1.0
     goal_pose.pose.orientation.w = 1.0
     # 发送目标接收反馈结果
-    navigator.goToPose(goal_pose)
+    if not navigator.goToPose(goal_pose):
+        navigator.get_logger().error('导航目标被拒绝或发送失败')
+        rclpy.shutdown()
+        return
+    canceled = False
     while not navigator.isTaskComplete():
         feedback = navigator.getFeedback()
+        if not feedback:
+            continue
         navigator.get_logger().info(
             f'预计：{Duration.from_msg(feedback.estimated_time_remaining).nanoseconds / 1e9} s 后到达')
-        # 超时自动取消
-        if Duration.from_msg(feedback.navigation_time) > Duration(seconds=600.0):
+        # 超时自动取消（只取消一次）
+        if not canceled and Duration.from_msg(feedback.navigation_time) > Duration(seconds=600.0):
             navigator.cancelTask()
+            canceled = True
     # 最终结果判断
     result = navigator.getResult()
     if result == TaskResult.SUCCEEDED:
@@ -34,6 +41,7 @@ def main():
         navigator.get_logger().error('导航结果：失败')
     else:
         navigator.get_logger().error('导航结果：返回状态无效')
+    rclpy.shutdown()
 
 if __name__ == '__main__':
     main()

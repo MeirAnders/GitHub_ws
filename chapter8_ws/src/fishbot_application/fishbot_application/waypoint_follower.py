@@ -31,11 +31,15 @@ def main():
     goal_pose3.pose.orientation.w = 1.0
     goal_poses.append(goal_pose3)
     # 调用路点导航服务
-    navigator.followWaypoints(goal_poses)
+    if not navigator.followWaypoints(goal_poses):
+        navigator.get_logger().error('路点导航请求被拒绝或发送失败')
+        rclpy.shutdown()
+        return
     # 判断结束及获取反馈
     while not navigator.isTaskComplete():
         feedback = navigator.getFeedback()
-        navigator.get_logger().info(f'当前目标编号：{feedback.current_waypoint}')
+        if feedback:
+            navigator.get_logger().info(f'当前目标编号：{feedback.current_waypoint}')
     # 最终结果判断
     result = navigator.getResult()
     if result == TaskResult.SUCCEEDED:
@@ -46,3 +50,8 @@ def main():
         navigator.get_logger().error('导航结果：失败')
     else:
         navigator.get_logger().error('导航结果：返回状态无效')
+    rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

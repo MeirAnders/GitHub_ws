@@ -12,6 +12,7 @@
 
 #include "nav2_core/exceptions.hpp"
 #include "nav2_custom_planner/nav2_custom_planner.hpp"
+#include "nav2_costmap_2d/cost_values.hpp"
 #include "tf2/LinearMath/Quaternion.h"
 
 namespace nav2_custom_planner {
@@ -34,6 +35,18 @@ double octile(int x1, int y1, int x2, int y2) {
 }
 
 } // namespace
+
+// 栅格可通行判断：越界/致命障碍/内切膨胀区不可通行，未知区由 allow_unknown_ 决定
+bool CustomPlanner::isTraversable(unsigned int mx, unsigned int my) const {
+    if (mx >= costmap_->getSizeInCellsX() || my >= costmap_->getSizeInCellsY()) {
+        return false;
+    }
+    const unsigned char c = costmap_->getCost(mx, my);
+    if (c == nav2_costmap_2d::NO_INFORMATION) {
+        return allow_unknown_;
+    }
+    return c < nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE;
+}
 
 // Amanatides-Woo 体素遍历：防切角穿缝，且不穿过高膨胀区
 bool CustomPlanner::lineOfSight(int x0, int y0, int x1, int y1) const{
