@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>FishBot · 参数调优面板</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none">
+            <rect x="4" y="4" width="40" height="40" rx="12" stroke="currentColor" stroke-width="2.5"/>
+            <circle cx="17" cy="18" r="3.2" fill="currentColor"/>
+            <circle cx="31" cy="18" r="3.2" fill="currentColor"/>
+            <path d="M16 31c4.5 3.2 11.5 3.2 16 0" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="eyebrow">FISHBOT · CHAPTER 8 · NAV2 TUNING</div>
+          <h1>参数调优面板 <span class="version">v1.0</span></h1>
+        </div>
+      </div>
+
+      <div class="status-cluster" id="status-cluster">
+        <div class="pill" id="pill-clock" title="use_sim_time /clock">
+          <span class="dot"></span><span class="pill-label">仿真时钟</span><b class="pill-value">--</b>
+        </div>
+        <div class="pill" id="pill-nav2" title="planner_server / controller_server">
+          <span class="dot"></span><span class="pill-label">Nav2</span><b class="pill-value">--</b>
+        </div>
+        <div class="pill" id="pill-gazebo" title="/scan 是否有发布者">
+          <span class="dot"></span><span class="pill-label">Gazebo</span><b class="pill-value">--</b>
+        </div>
+        <div class="pill" id="pill-governed" title="/cmd_vel_governed 是否有订阅者">
+          <span class="dot"></span><span class="pill-label">限速链路</span><b class="pill-value">--</b>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="segmented" id="mode-switch" role="group" aria-label="控制模式">
+          <button type="button" data-mode="auto" class="active">自动</button>
+          <button type="button" data-mode="manual">手动</button>
+        </div>
+        <button type="button" id="estop" class="estop" aria-pressed="false">
+          <span class="estop-icon"></span><span>急停</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="banner" class="banner hidden" role="status">
+      <span class="banner-icon">!</span>
+      <span id="banner-text"></span>
+    </div>
+
+    <main class="layout">
+      <div class="col col-left">
+        <section class="card" id="card-planner">
+          <div class="card-head">
+            <div>
+              <h2>全局规划器</h2>
+              <p>写入 <code>/planner_server</code> 的 <code>GridBased.*</code>，下一次规划立即生效。</p>
+            </div>
+            <span class="badge">CustomPlanner</span>
+          </div>
+          <div class="preset-row" id="planner-presets"></div>
+          <div class="param-list" id="planner-params"></div>
+          <div class="card-actions">
+            <label class="auto-toggle">
+              <input type="checkbox" id="auto-apply" checked>
+              <span class="switch"></span>
+              <span>改动即应用</span>
+            </label>
+            <div class="spacer"></div>
+            <button type="button" class="btn ghost" id="planner-reset">恢复默认</button>
+            <button type="button" class="btn primary" id="planner-apply">应用参数</button>
+          </div>
+          <div class="card-foot">
+            <span class="sync-dot" id="planner-sync-dot"></span>
+            <span id="planner-sync-text">等待 planner_server…</span>
+          </div>
+        </section>
+
+        <section class="card" id="card-speed">
+          <div class="card-head">
+            <div>
+              <h2>速度与角速度</h2>
+              <p>限速器立即生效，同时同步给 <code>controller_server</code> / <code>velocity_smoother</code>。</p>
+            </div>
+            <span class="badge amber">DWB + Governor</span>
+          </div>
+          <div class="preset-row" id="speed-presets"></div>
+          <div class="param-list" id="speed-params"></div>
+          <div class="card-actions">
+            <div class="speed-readout">
+              <span>实际输出上限</span>
+              <b id="speed-effective">--</b>
+            </div>
+            <div class="spacer"></div>
+            <button type="button" class="btn ghost" id="speed-reset">恢复默认</button>
+            <button type="button" class="btn primary" id="speed-apply">应用速度</button>
+          </div>
+          <div class="card-foot">
+            <span class="sync-dot" id="speed-sync-dot"></span>
+            <span id="speed-sync-text">等待 controller_server…</span>
+          </div>
+        </section>
+
+        <section class="card" id="card-teleop">
+          <div class="card-head">
+            <div>
+              <h2>手动遥控</h2>
+              <p>按下即动，松手自动归零；会接管 Nav2 并切换到手动模式。</p>
+            </div>
+            <span class="badge slate">/cmd_vel_governed</span>
+          </div>
+          <div class="teleop">
+            <div class="dpad">
+              <button type="button" class="jog up" data-jog="forward" aria-label="前进">▲</button>
+              <button type="button" class="jog left" data-jog="left" aria-label="左转">◀</button>
+              <button type="button" class="jog center" data-jog="stop" aria-label="停止">■</button>
+              <button type="button" class="jog right" data-jog="right" aria-label="右转">▶</button>
+              <button type="button" class="jog down" data-jog="back" aria-label="后退">▼</button>
+            </div>
+            <div class="teleop-side">
+              <div class="jog-head">
+                <label for="jog-speed">遥控速度</label>
+                <b id="jog-speed-val">0.15 m/s</b>
+              </div>
+              <input type="range" id="jog-speed" min="0.05" max="0.50" step="0.01" value="0.15">
+              <div class="jog-note">
+                <span class="key">W</span><span>A</span><span>S</span><span>D</span>
+                <span class="note-text">键盘也可遥控（焦点不在输入框时）</span>
+              </div>
+              <div class="estop-note" id="estop-note">急停激活时遥控被锁定</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="col col-right">
+        <section class="card map-card">
+          <div class="card-head">
+            <div>
+              <h2>地图与路径</h2>
+              <p id="map-subtitle">等待 /map 与 map→base_footprint 变换…</p>
+            </div>
+            <div class="map-tools">
+              <span class="map-stat" id="map-stat">--</span>
+              <button type="button" class="icon-btn" id="fit-map" title="重置视图">⤢</button>
+            </div>
+          </div>
+          <div class="map-wrap" id="map-wrap">
+            <canvas id="map"></canvas>
+            <div class="map-placeholder" id="map-placeholder">
+              <div class="spinner"></div>
+              <span>等待地图 /map …</span>
+            </div>
+            <div class="map-corner tl">
+              <span class="legend-item"><i class="swatch path"></i>全局路径</span>
+              <span class="legend-item"><i class="swatch robot"></i>机器人</span>
+              <span class="legend-item"><i class="swatch goal"></i>目标</span>
+            </div>
+            <div class="map-corner br" id="map-coords">x -- · y --</div>
+            <div class="map-crosshair-hint">点击地图设置目标点</div>
+          </div>
+          <div class="goal-bar">
+            <div class="field">
+              <label for="goal-x">目标 X</label>
+              <input id="goal-x" type="number" step="0.01" placeholder="0.00">
+            </div>
+            <div class="field">
+              <label for="goal-y">目标 Y</label>
+              <input id="goal-y" type="number" step="0.01" placeholder="0.00">
+            </div>
+            <div class="field narrow">
+              <label for="goal-yaw">朝向 °</label>
+              <input id="goal-yaw" type="number" step="1" placeholder="0">
+            </div>
+            <div class="goal-actions">
+              <button type="button" class="btn ghost" id="preview-btn" title="只规划、不移动，路径显示在 RViz /plan">预览路径</button>
+              <button type="button" class="btn primary" id="navigate-btn">开始导航</button>
+              <button type="button" class="btn danger-ghost" id="cancel-btn">取消</button>
+            </div>
+          </div>
+        </section>
+
+        <div class="duo">
+          <section class="card status-card">
+            <div class="card-head compact">
+              <div><h2>实时状态</h2></div>
+              <span class="badge slate" id="nav-badge">IDLE</span>
+            </div>
+            <div class="metrics">
+              <div class="metric wide">
+                <div class="metric-label">位姿 <span id="pose-frame">map</span></div>
+                <div class="metric-value mono" id="pose-value">x --  y --  yaw --</div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">实测线速度</div>
+                <div class="metric-value mono"><span id="vel-vx">0.00</span><span class="unit">m/s</span></div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">实测角速度</div>
+                <div class="metric-value mono"><span id="vel-wz">0.00</span><span class="unit">rad/s</span></div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">限速输出</div>
+                <div class="metric-value mono"><span id="gov-cmd">0.00 / 0.00</span></div>
+              </div>
+              <div class="metric">
+                <div class="metric-label">导航剩余</div>
+                <div class="metric-value mono"><span id="nav-distance">--</span><span class="unit">m</span></div>
+              </div>
+              <div class="metric wide">
+                <div class="metric-label">路径</div>
+                <div class="metric-value mono" id="path-stat">尚未规划</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card log-card">
+            <div class="card-head compact">
+              <div><h2>事件日志</h2></div>
+              <button type="button" class="icon-btn" id="clear-log" title="清空显示">⌫</button>
+            </div>
+            <ul class="log-list" id="log-list"></ul>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-left">
+        <span class="footer-brand">ROS 2 Humble</span>
+        <span class="footer-sep">·</span>
+        <span>参数直写 planner_server / controller_server，无需重启 Nav2</span>
+      </div>
+      <div class="footer-actions">
+        <span class="state-path" id="state-path" title="参数持久化文件">~/.config/fishbot_panel/panel_state.json</span>
+        <button type="button" class="btn tiny ghost" id="sync-btn">从 Nav2 读取</button>
+        <button type="button" class="btn tiny ghost" id="load-btn">读取存档</button>
+        <button type="button" class="btn tiny" id="save-btn">保存参数</button>
+      </div>
+    </footer>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

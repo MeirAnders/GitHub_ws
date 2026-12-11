@@ -453,6 +453,67 @@ ros2 launch autopatrol_robot autopatrol.launch.py
 
 ---
 
+## 第 9 步：fishbot_panel（终端参数调优面板）
+
+目标：在终端里调「插值分辨率、启发权重、代价权重、允许未知区、视线拉直、
+最大迭代次数」，以及速度/角速度/加速度，并让改动直接作用到 RViz 路径和
+Gazebo 机器人。
+
+### 9.1 新增包
+
+```bash
+cd ~/chap8_ws/src
+ros2 pkg create fishbot_panel --build-type ament_python \
+    --dependencies rclpy geometry_msgs nav_msgs nav2_msgs tf2_ros rcl_interfaces action_msgs
+```
+
+实际提供的入口：
+
+| 入口 | 作用 |
+|---|---|
+| `ros2 run fishbot_panel tui` | 终端 curses 面板（推荐） |
+| `ros2 run fishbot_panel panel` | 浏览器面板后端（8088 端口，可选） |
+
+### 9.2 三处关键改造
+
+1. **规划器参数运行时生效**
+   `nav2_custom_planner.cpp` 的 `configure()` 里注册
+   `add_on_set_parameters_callback`，把六个参数写进 `TuningParams`；
+   `createPlan()` 开头拷贝一份快照。这样 `ros2 param set` / 面板改参后
+   不需要重启 `planner_server`。
+2. **速度链路插入限速器**
+   Nav2 Humble 的 `controller_server` 输出被重映射为 `/cmd_vel_nav`；
+   `fishbot_panel` 订阅它，按面板上限裁剪、按加速度斜坡后发布
+   `/cmd_vel_governed`；Gazebo 差速控制器改订阅后者。
+   `fishbot_description` 的 xacro 新增 `cmd_vel_topic` 参数（默认 `/cmd_vel`，向后兼容）。
+3. **路径显示**
+   面板调用 `ComputePathToPose` 只规划不移动，`planner_server` 发布 `/plan`，
+   RViz 的 Path 显示同步更新；TUI 里用 ASCII 小地图叠加路径、机器人、目标点。
+
+### 9.3 编译与运行
+
+```bash
+cd ~/chap8_ws
+colcon build --packages-select \
+    nav2_custom_planner fishbot_description fishbot_navigation2 fishbot_panel
+source install/setup.bash
+
+# 终端 1
+ros2 launch fishbot_panel sim_nav.launch.py
+
+# 终端 2
+ros2 run fishbot_panel tui
+```
+
+TUI 按键：`↑↓` 选择，`←→` 调整，`Enter` 输入，`a` 应用，`r` 默认，
+`g` 设置目标，`v` 预览路径，`n` 导航，`i/k/j/l` 遥控，`e` 急停，`?` 帮助。
+改动 0.25s 后自动写入；Nav2 未启动时先缓存，节点出现后自动补写。
+
+> 详细说明、参数含义、Web 面板和排障见
+> `src/fishbot_panel/README.md`。
+
+---
+
 ## 常见坑
 
 | 现象 | 原因 / 处理 |
@@ -464,3 +525,7 @@ ros2 launch autopatrol_robot autopatrol.launch.py
 | 服务调用一直等 | `speech_text` 服务名两端口径不一致，或 speaker 节点没启动 |
 | launch 找不到 yaml/urdf | `setup.py` 的 `data_files` 或 CMake 的 `install(DIRECTORY ...)` 漏了 |
 | 图片存到了奇怪的位置 | `patrol_node.py` 里的 `chap7_ws` 硬编码路径 |
+| 面板显示「限速链路 未连接」 | Gazebo 仍订阅 `/cmd_vel`；用 `sim_nav.launch.py`，或给 `gazebo_sim.launch.py` 加 `cmd_vel_topic:=/cmd_vel_governed` |
+| 改了规划参数，已有路径没变 | 路径不会自动重算；在 TUI 里按 `v` 重新规划，或重新发目标 |
+| 面板改参报 `parameter not declared` | 没重新编译 `nav2_custom_planner`，旧插件没有运行时参数回调 |
+| TUI 中文字符/边框错位 | 终端不是 UTF-8 或窗口小于 76×22；`export LANG=C.UTF-8` 后放大窗口 |

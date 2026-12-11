@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -13,6 +14,7 @@
 #include "nav2_core/exceptions.hpp"
 #include "nav2_custom_planner/nav2_custom_planner.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
+#include "rcl_interfaces/msg/set_parameters_result.hpp"
 #include "tf2/LinearMath/Quaternion.h"
 
 namespace nav2_custom_planner {
@@ -36,25 +38,27 @@ double octile(int x1, int y1, int x2, int y2) {
 
 } // namespace
 
-// 栅格可通行判断：越界/致命障碍/内切膨胀区不可通行，未知区由 allow_unknown_ 决定
-bool CustomPlanner::isTraversable(unsigned int mx, unsigned int my) const {
+// 栅格可通行判断：越界/致命障碍/内切膨胀区不可通行，未知区由 allow_unknown 决定
+bool CustomPlanner::isTraversable(
+    unsigned int mx, unsigned int my, bool allow_unknown) const {
     if (mx >= costmap_->getSizeInCellsX() || my >= costmap_->getSizeInCellsY()) {
         return false;
     }
     const unsigned char c = costmap_->getCost(mx, my);
     if (c == nav2_costmap_2d::NO_INFORMATION) {
-        return allow_unknown_;
+        return allow_unknown;
     }
     return c < nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE;
 }
 
 // Amanatides-Woo 体素遍历：防切角穿缝，且不穿过高膨胀区
-bool CustomPlanner::lineOfSight(int x0, int y0, int x1, int y1) const{
+bool CustomPlanner::lineOfSight(
+    int x0, int y0, int x1, int y1, bool allow_unknown) const {
     auto safe_cell = [&](int x, int y){
         if (x < 0 || y < 0) return false;    
         unsigned int ux = static_cast<unsigned int>(x);
         unsigned int uy = static_cast<unsigned int>(y);
-        if (!isTraversable(ux, uy)) return false;
+        if (!isTraversable(ux, uy, allow_unknown)) return false;
         // 拉直时避免穿过贴近障碍的高代价膨胀带
         unsigned char c = costmap_ -> getCost(ux, uy);
         return (c == nav2_costmap_2d::NO_INFORMATION) || (c < 128);
@@ -91,6 +95,11 @@ bool CustomPlanner::lineOfSight(int x0, int y0, int x1, int y1) const{
     
 }
 
+CustomPlanner::TuningParams CustomPlanner::getTuningParams() const {
+    std::lock_guard<std::mutex> lock(tuning_mutex_);
+    return tuning_;
+}
+
 void CustomPlanner::configure(
         const rclcpp_lifecycle::LifecycleNode::WeakPtr &parent, std::string name,
         std::shared_ptr<tf2_ros::Buffer> tf,
@@ -100,12 +109,10 @@ void CustomPlanner::configure(
     name_ = name;
     costmap_ = costmap_ros->getCostmap();
     global_frame_ = costmap_ros->getGlobalFrameID();
-    // 参数初始化
-    nav2_util::declare_parameter_if_not_declared(
-        node_, name_ + ".interpolation_resolution", rclcpp::ParameterValue(0.1));
-    node_->get_parameter(name_ + ".interpolation_resolution",
-                            interpolation_resolution_);
 
+    // ---- 参数声明（与 nav2_params.yaml 中 GridBased.* 一一对应）----
+    nav2_util::declare_parameter_if_not_declared(
+        node_, name_ + ".interpolation_resolution", rclcpp::ParameterValue(0.05));
     nav2_util::declare_parameter_if_not_declared(
         node_, name_ + ".heuristic_weight", rclcpp::ParameterValue(1.0));
     nav2_util::declare_parameter_if_not_declared(
@@ -114,15 +121,75 @@ void CustomPlanner::configure(
         node_, name_ + ".allow_unknown", rclcpp::ParameterValue(true));
     nav2_util::declare_parameter_if_not_declared(
         node_, name_ + ".use_los_shortcut", rclcpp::ParameterValue(true));
+    nav2_util::declare_parameter_if_not_declared(
+        node_, name_ + ".max_iterations", rclcpp::ParameterValue(500000));
 
-    node_->get_parameter(name_ + ".heuristic_weight", heuristic_weight_);
-    node_->get_parameter(name_ + ".cost_weight", cost_weight_);
-    node_->get_parameter(name_ + ".allow_unknown", allow_unknown_);
-    node_->get_parameter(name_ + ".use_los_shortcut", use_los_shortcut_);
-    
+    {
+        std::lock_guard<std::mutex> lock(tuning_mutex_);
+        node_->get_parameter(
+            name_ + ".interpolation_resolution", tuning_.interpolation_resolution);
+        node_->get_parameter(name_ + ".heuristic_weight", tuning_.heuristic_weight);
+        node_->get_parameter(name_ + ".cost_weight", tuning_.cost_weight);
+        node_->get_parameter(name_ + ".allow_unknown", tuning_.allow_unknown);
+        node_->get_parameter(name_ + ".use_los_shortcut", tuning_.use_los_shortcut);
+        node_->get_parameter(name_ + ".max_iterations", tuning_.max_iterations);
+    }
+
+    // ---- 运行期参数回调：ros2 param set / 面板改参后立即生效 ----
+    // 说明：Nav2 的 planner_server 默认单线程 spin，这里仍加锁，
+    // 保证在 MultiThreadedExecutor / 组合式启动下不会读到半更新状态。
+    on_set_params_cb_ = node_->add_on_set_parameters_callback(
+        [this](const std::vector<rclcpp::Parameter> & parameters) {
+            rcl_interfaces::msg::SetParametersResult result;
+            result.successful = true;
+            std::lock_guard<std::mutex> lock(tuning_mutex_);
+            for (const auto & p : parameters) {
+                const std::string & n = p.get_name();
+                try {
+                    bool changed = false;
+                    if (n == name_ + ".interpolation_resolution") {
+                        tuning_.interpolation_resolution = std::max(0.01, p.as_double());
+                        changed = true;
+                    } else if (n == name_ + ".heuristic_weight") {
+                        tuning_.heuristic_weight = std::max(0.0, p.as_double());
+                        changed = true;
+                    } else if (n == name_ + ".cost_weight") {
+                        tuning_.cost_weight = std::max(0.0, p.as_double());
+                        changed = true;
+                    } else if (n == name_ + ".allow_unknown") {
+                        tuning_.allow_unknown = p.as_bool();
+                        changed = true;
+                    } else if (n == name_ + ".use_los_shortcut") {
+                        tuning_.use_los_shortcut = p.as_bool();
+                        changed = true;
+                    } else if (n == name_ + ".max_iterations") {
+                        tuning_.max_iterations = std::max(1, p.as_int());
+                        changed = true;
+                    }
+                    if (changed) {
+                        RCLCPP_INFO(node_->get_logger(),
+                                    "[CustomPlanner] 参数 %s 已更新为 %s",
+                                    n.c_str(), p.value_to_string().c_str());
+                    }
+                } catch (const std::exception & e) {
+                    result.successful = false;
+                    result.reason = std::string("参数类型不匹配: ") + e.what();
+                    return result;
+                }
+            }
+            return result;
+        });
+
+    RCLCPP_INFO(node_->get_logger(),
+                "[CustomPlanner] 配置完成：resolution=%.3f heuristic=%.2f cost=%.2f "
+                "unknown=%s los=%s max_iter=%d",
+                tuning_.interpolation_resolution, tuning_.heuristic_weight,
+                tuning_.cost_weight, tuning_.allow_unknown ? "true" : "false",
+                tuning_.use_los_shortcut ? "true" : "false", tuning_.max_iterations);
 }
 
 void CustomPlanner::cleanup() {
+    on_set_params_cb_.reset();
     RCLCPP_INFO(node_->get_logger(), "正在清理类型为 CustomPlanner 的插件 %s",
                 name_.c_str());
 }
@@ -140,6 +207,9 @@ void CustomPlanner::deactivate() {
 nav_msgs::msg::Path
 CustomPlanner::createPlan(const geometry_msgs::msg::PoseStamped &start,
                           const geometry_msgs::msg::PoseStamped &goal) {
+    // 0. 拷贝一份参数快照：规划过程中即使面板改参，本次规划也保持一致
+    const TuningParams params = getTuningParams();
+
     // 1. 声明并初始化 global_path
     nav_msgs::msg::Path global_path;
     global_path.poses.clear();
@@ -168,7 +238,7 @@ CustomPlanner::createPlan(const geometry_msgs::msg::PoseStamped &start,
     if (!costmap_->worldToMap(goal.pose.position.x, goal.pose.position.y, gx, gy)) {
         throw nav2_core::PlannerException("目标点超出全局代价地图范围");
     }
-    if (!isTraversable(gx, gy)) {
+    if (!isTraversable(gx, gy, params.allow_unknown)) {
         throw nav2_core::PlannerException("目标点位于障碍物或膨胀区内，无法规划");
     }
 
@@ -186,7 +256,7 @@ CustomPlanner::createPlan(const geometry_msgs::msg::PoseStamped &start,
     std::priority_queue<Node, std::vector<Node>, std::greater<Node>> pq;
 
     g_score[start_idx] = 0.0;
-    pq.push(Node{heuristic_weight_ * octile(sx, sy, gx, gy), 0.0, start_idx});
+    pq.push(Node{params.heuristic_weight * octile(sx, sy, gx, gy), 0.0, start_idx});
 
     static constexpr int kDirs[8][2] = {
         {1, 0}, {-1, 0}, {0, 1}, {0, -1},
@@ -197,7 +267,7 @@ CustomPlanner::createPlan(const geometry_msgs::msg::PoseStamped &start,
     bool found = false;
     int iterations = 0;
 
-    while (!pq.empty() && iterations < max_iterations_) {
+    while (!pq.empty() && iterations < params.max_iterations) {
         Node cur = pq.top();
         pq.pop();
 
@@ -224,13 +294,16 @@ CustomPlanner::createPlan(const geometry_msgs::msg::PoseStamped &start,
             if (nx < 0 || ny < 0 || nx >= size_x || ny >= size_y) {
                 continue;
             }
-            if (!isTraversable(static_cast<unsigned int>(nx), static_cast<unsigned int>(ny))) {
+            if (!isTraversable(static_cast<unsigned int>(nx),
+                               static_cast<unsigned int>(ny), params.allow_unknown)) {
                 continue;
             }
             // 对角移动禁止“贴角穿越”：两个正交邻居必须都可通行
             if (dx != 0 && dy != 0) {
-                if (!isTraversable(static_cast<unsigned int>(cx + dx), static_cast<unsigned int>(cy)) ||
-                    !isTraversable(static_cast<unsigned int>(cx), static_cast<unsigned int>(cy + dy))) {
+                if (!isTraversable(static_cast<unsigned int>(cx + dx),
+                                   static_cast<unsigned int>(cy), params.allow_unknown) ||
+                    !isTraversable(static_cast<unsigned int>(cx),
+                                   static_cast<unsigned int>(cy + dy), params.allow_unknown)) {
                     continue;
                 }
             }
@@ -246,12 +319,12 @@ CustomPlanner::createPlan(const geometry_msgs::msg::PoseStamped &start,
                                    ? 0.0
                                    : static_cast<double>(c) / 252.0;
             double base_step = (dx != 0 && dy != 0) ? kSqrt2 : 1.0;
-            double ng = cur.g + base_step * (1.0 + cost_weight_ * cell_cost);
+            double ng = cur.g + base_step * (1.0 + params.cost_weight * cell_cost);
 
             if (ng + 1e-12 < g_score[nidx]) {
                 g_score[nidx] = ng;
                 parent[nidx] = cur.idx;
-                double nf = ng + heuristic_weight_ * octile(nx, ny, gx, gy);
+                double nf = ng + params.heuristic_weight * octile(nx, ny, gx, gy);
                 pq.push(Node{nf, ng, nidx});
             }
         }
@@ -272,7 +345,7 @@ CustomPlanner::createPlan(const geometry_msgs::msg::PoseStamped &start,
     std::reverse(grid_path.begin(), grid_path.end());
 
     // 6. 可选：用 Amanatides-Woo 视线检查拉直折线（Theta* 思路）
-    if (use_los_shortcut_ && grid_path.size() > 2) {
+    if (params.use_los_shortcut && grid_path.size() > 2) {
         std::vector<std::pair<int, int>> simplified;
         simplified.push_back(grid_path.front());
         size_t i = 0;
@@ -280,7 +353,8 @@ CustomPlanner::createPlan(const geometry_msgs::msg::PoseStamped &start,
             size_t farthest = i + 1;
             for (size_t j = grid_path.size() - 1; j > i + 1; --j) {
                 if (lineOfSight(grid_path[i].first, grid_path[i].second,
-                                grid_path[j].first, grid_path[j].second)) {
+                                grid_path[j].first, grid_path[j].second,
+                                params.allow_unknown)) {
                     farthest = j;
                     break;
                 }
@@ -291,8 +365,8 @@ CustomPlanner::createPlan(const geometry_msgs::msg::PoseStamped &start,
         grid_path = std::move(simplified);
     }
 
-    // 7. 转世界坐标 + 按 interpolation_resolution_ 插值 + 填充切线航向角
-    const double step_res = std::max(interpolation_resolution_, 0.01);
+    // 7. 转世界坐标 + 按 interpolation_resolution 插值 + 填充切线航向角
+    const double step_res = std::max(params.interpolation_resolution, 0.01);
     auto stamp = node_->now();
 
     for (size_t i = 0; i + 1 < grid_path.size(); ++i) {

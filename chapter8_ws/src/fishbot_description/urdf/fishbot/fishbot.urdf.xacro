@@ -1,5 +1,7 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="fishbot">
+    <!-- 默认订阅 /cmd_vel；参数面板演示时用 cmd_vel_topic:=/cmd_vel_governed 覆盖 -->
+    <xacro:arg name="cmd_vel_topic" default="/cmd_vel" />
     <xacro:include filename="$(find fishbot_description)/urdf/fishbot/base.urdf.xacro" />
     <!-- 传感器组件 -->
     <xacro:include filename="$(find fishbot_description)/urdf/fishbot/sensor/imu.urdf.xacro" />
@@ -14,7 +16,7 @@
     <xacro:gazebo_sensor_plugin />
     <!-- <xacro:gazebo_control_plugin />  -->
     <xacro:include filename="$(find fishbot_description)/urdf/fishbot/fishbot.ros2_control.xacro" />
-    <xacro:fishbot_ros2_control />
+    <xacro:fishbot_ros2_control cmd_vel_topic="$(arg cmd_vel_topic)" />
     <xacro:base_xacro length="0.12" radius="0.1" />
     <!-- 传感器 -->
     <xacro:imu_xacro xyz="0 0 0.02" />

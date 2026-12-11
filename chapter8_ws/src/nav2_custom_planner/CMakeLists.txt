@@ -11,6 +11,7 @@ find_package(nav2_core REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
+find_package(rcl_interfaces REQUIRED)
 find_package(nav2_costmap_2d REQUIRED)
 find_package(nav2_util REQUIRED)
 find_package(nav_msgs REQUIRED)
@@ -26,7 +27,8 @@ set(library_name ${PROJECT_NAME}_plugin)
 add_library(${library_name} SHARED src/nav2_custom_planner.cpp)
 # 指定库的依赖关系
 ament_target_dependencies(${library_name}
-    nav2_core pluginlib rclcpp rclcpp_lifecycle nav2_costmap_2d nav2_util
+    nav2_core pluginlib rclcpp rclcpp_lifecycle rcl_interfaces
+    nav2_costmap_2d nav2_util
     nav_msgs geometry_msgs tf2 tf2_ros)
 # 安装库文件到指定目录
 install(TARGETS ${library_name}

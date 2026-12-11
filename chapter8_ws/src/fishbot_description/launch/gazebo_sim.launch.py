@@ -13,10 +13,15 @@ def generate_launch_description():
     action_declare_arg_mode_path = launch.actions.DeclareLaunchArgument(
         name='model', default_value=str(default_model_path),
         description='URDF 的绝对路径')
+    action_declare_arg_cmd_vel_topic = launch.actions.DeclareLaunchArgument(
+        name='cmd_vel_topic', default_value='/cmd_vel',
+        description='差速控制器订阅的速度话题（参数面板演示时改为 /cmd_vel_governed）')
     # 获取文件内容生成新的参数
     robot_description = launch_ros.parameter_descriptions.ParameterValue(
         launch.substitutions.Command(
-            ['xacro ', launch.substitutions.LaunchConfiguration('model')]),
+            ['xacro ', launch.substitutions.LaunchConfiguration('model'),
+             ' cmd_vel_topic:=',
+             launch.substitutions.LaunchConfiguration('cmd_vel_topic', default='/cmd_vel')]),
         value_type=str)
 
     robot_state_publisher_node = launch_ros.actions.Node(
@@ -79,6 +84,7 @@ def generate_launch_description():
         ),
 
         action_declare_arg_mode_path,
+        action_declare_arg_cmd_vel_topic,
         robot_state_publisher_node,
         launch_gazebo,
         spawn_entity_node

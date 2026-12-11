@@ -1,7 +1,8 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-    <xacro:macro name="fishbot_ros2_control">
+    <!-- cmd_vel_topic 可由 launch 覆盖：面板演示时指向 /cmd_vel_governed -->
+    <xacro:macro name="fishbot_ros2_control" params="cmd_vel_topic:=/cmd_vel">
         <ros2_control name="FishBotGazeboSystem" type="system">
             <hardware>
                 <plugin>gazebo_ros2_control/GazeboSystem</plugin>
@@ -40,7 +41,7 @@
                 <robot_param_node>robot_state_publisher</robot_param_node>
                 <parameters>$(find fishbot_description)/config/fishbot_ros2_controller.yaml</parameters>
                 <ros>
-                    <remapping>/fishbot_diff_drive_controller/cmd_vel_unstamped:=/cmd_vel</remapping>
+                    <remapping>/fishbot_diff_drive_controller/cmd_vel_unstamped:=${cmd_vel_topic}</remapping>
                     <remapping>/fishbot_diff_drive_controller/odom:=/odom</remapping>
                 </ros>
             </plugin>

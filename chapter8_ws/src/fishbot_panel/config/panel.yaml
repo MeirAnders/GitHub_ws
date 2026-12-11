@@ -1,0 +1,18 @@
+fishbot_panel:
+  ros__parameters:
+    host: 127.0.0.1          # 想用平板/手机访问改成 0.0.0.0
+    port: 8088
+    global_frame: map
+    base_frame: base_footprint
+    planner_id: GridBased
+    # Nav2 Humble 默认把 controller_server 的输出重映射到 /cmd_vel_nav，
+    # velocity_smoother 再把平滑结果发到 /cmd_vel。面板取前者，自己做限幅。
+    cmd_vel_input: /cmd_vel_nav
+    # Gazebo 的 diff_drive_controller 需要订阅这个话题（见 gazebo_sim.launch.py 的 cmd_vel_topic 参数）
+    cmd_vel_output: /cmd_vel_governed
+    map_topic: /map
+    plan_topic: /plan
+    odom_topic: /odom
+    governor_rate: 30.0
+    autoload: true
+    state_file: ~/.config/fishbot_panel/panel_state.json

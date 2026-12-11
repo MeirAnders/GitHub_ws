@@ -10,7 +10,7 @@ chap8_ws/
 ├── .venv/                  # uv 创建的 Python 3.12 虚拟环境（非 ROS 环境）
 ├── .vscode/                # VSCode 配置（ROS 发行版、Python/C++ 头文件路径）
 ├── .idea/                  # JetBrains/PyCharm 工程配置
-└── src/                    # ROS 2 源码空间（6 个功能包）
+└── src/                    # ROS 2 源码空间（7 个功能包）
 ```
 
 说明：该目录不是 git 仓库；没有 `build/`、`install/`、`log/`，说明尚未在此机器（Windows）上编译，实际构建运行在 Linux/WSL 上的 `/home/scurry/chap8_ws`。
@@ -121,13 +121,35 @@ fishbot_navigation2/
 ```
 nav2_custom_planner/
 ├── CMakeLists.txt          # 编译共享库 nav2_custom_planner_plugin，并用 pluginlib 导出插件描述
-├── package.xml             # 依赖 nav2_core、pluginlib；export 中登记插件 xml
+├── package.xml             # 依赖 nav2_core、pluginlib、rcl_interfaces；export 中登记插件 xml
 ├── custom_planner_plugin.xml    # 插件描述：类名 nav2_custom_planner/CustomPlanner，基类 nav2_core::GlobalPlanner
 ├── include/nav2_custom_planner/nav2_custom_planner.hpp
-│                           # CustomPlanner 类声明：configure/cleanup/activate/deactivate/createPlan
+│                           # CustomPlanner 类声明：configure/cleanup/activate/deactivate/createPlan，
+│                           #   TuningParams（插值/启发/代价/未知区/拉直/最大迭代）与参数回调句柄
 └── src/nav2_custom_planner.cpp
-                            # 实现：起终点做直线等距插值生成路径，逐点用代价地图检查，
-                            #   遇到 LETHAL_OBSTACLE 抛 PlannerException，最后导出插件
+                            # 实现：代价感知 8 邻域加权 A* + Amanatides-Woo 视线拉直 + 插值；
+                            #   configure() 注册 add_on_set_parameters_callback，
+                            #   面板/ros2 param set 改参后无需重启 planner_server 即刻生效
+```
+
+### 7. fishbot_panel —— 终端/浏览器参数调优面板（ament_python）
+
+```
+fishbot_panel/
+├── setup.py / setup.cfg / package.xml
+├── resource/fishbot_panel
+├── config/panel.yaml              # 节点默认参数：端口、cmd_vel 输入/输出、坐标系、限速器频率
+├── launch/
+│   ├── sim_nav.launch.py          # Gazebo + Nav2 + RViz（Gazebo 重映射到 /cmd_vel_governed）
+│   ├── panel.launch.py            # 只启动 Web 面板（配合已在跑的仿真/导航）
+│   └── panel_demo.launch.py       # Gazebo + Nav2 + RViz + Web 面板 + 自动开浏览器
+├── fishbot_panel/
+│   ├── params.py                  # 参数 schema、默认值/范围/步长、clamp、ROS 参数名映射（无 ROS 依赖）
+│   ├── panel_node.py              # rclpy 节点：参数服务客户端、Nav2 Action 客户端、TF、地图/路径订阅、
+│   │                              #   30Hz cmd_vel 限速器、急停/遥控、标准库 HTTP API
+│   ├── tui.py                     # curses 终端面板（主入口）：参数编辑、ASCII 地图、状态、日志、导航/遥控
+│   └── __init__.py
+└── web/                           # 可选浏览器前端：index.html / app.js / style.css / favicon.svg
 ```
 
 ## 三、包之间的依赖与调用关系
@@ -141,6 +163,10 @@ fishbot_navigation2 ──(nav2_params.yaml 指定 planner)──> nav2_custom_p
 
 fishbot_application   ──> 直接用 nav2_simple_commander 练习：定位初始化 / 单点 / 多点导航
 autopatrol_robot      ──> 巡逻应用，调用 autopatrol_interfaces/SpeachText 服务（由 speaker 节点实现）
+
+fishbot_panel ──/cmd_vel_nav──> 限速器 ──/cmd_vel_governed──> Gazebo 差速控制器
+      │  └──(set_parameters)──> planner_server / controller_server / velocity_smoother
+      └──(ComputePathToPose / NavigateToPose)──> Nav2；路径经 /plan 显示在 RViz
 ```
 
 ## 四、需要注意的点

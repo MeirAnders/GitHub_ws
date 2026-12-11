@@ -267,6 +267,7 @@ planner_server:
       cost_weight: 2.0           # 越大越远离墙体，设为 0 可观察贴墙现象
       allow_unknown: true
       use_los_shortcut: true     # 对比 false(纯A*折线) vs true(任意角拉直)
+      max_iterations: 500000     # 最大扩展次数，防止极端死循环
 
 smoother_server:
   ros__parameters:

@@ -2,6 +2,7 @@ import os
 import launch
 import launch_ros
 from ament_index_python.packages import get_package_share_directory
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 
 def generate_launch_description():
@@ -29,6 +30,8 @@ def generate_launch_description():
                             description='Full path to map file to load'),
         launch.actions.DeclareLaunchArgument('params_file', default_value=nav2_param_path,
                             description='Full path to param file to load'),
+        launch.actions.DeclareLaunchArgument('start_rviz', default_value='true',
+                            description='是否随导航一起打开 RViz'),
 
         launch.actions.IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
@@ -45,5 +48,6 @@ def generate_launch_description():
             name='rviz2',
             arguments=['-d', rviz_config_dir],
             parameters=[{'use_sim_time': use_sim_time}],
+            condition=IfCondition(launch.substitutions.LaunchConfiguration('start_rviz')),
             output='screen'),
     ])
