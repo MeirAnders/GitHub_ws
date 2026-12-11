@@ -163,7 +163,7 @@ void CustomPlanner::configure(
                         tuning_.use_los_shortcut = p.as_bool();
                         changed = true;
                     } else if (n == name_ + ".max_iterations") {
-                        tuning_.max_iterations = std::max(1, p.as_int());
+                        tuning_.max_iterations = std::max<std::int64_t>(1, p.as_int());
                         changed = true;
                     }
                     if (changed) {
