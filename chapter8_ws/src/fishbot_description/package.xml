@@ -16,6 +16,15 @@
   <depend>rviz2</depend>
   <depend>xacro</depend>
 
+  <!-- Gazebo 仿真 + ros2_control 运行时依赖：新装的虚拟机上 rosdep 靠这些才会自动安装 -->
+  <exec_depend>gazebo_ros</exec_depend>
+  <exec_depend>gazebo_ros2_control</exec_depend>
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>ros2controlcli</exec_depend>
+  <exec_depend>diff_drive_controller</exec_depend>
+  <exec_depend>joint_state_broadcaster</exec_depend>
+  <exec_depend>effort_controllers</exec_depend>
+
   <export>
     <build_type>ament_cmake</build_type>
   </export>

@@ -507,7 +507,7 @@ class TuiApp:
             self.toggle_bool(group, key)
             return
         current = self.values[group][key]
-        raw = self.prompt(f"{spec['label']} ({spec.get('unit') or spec['key']})",
+        raw = self.prompt(f"{spec['label']} ({spec.get('unit') or key})",
                           fmt_value(spec, current))
         if not raw:
             return
@@ -897,7 +897,7 @@ class TuiApp:
             if occupied:
                 return "#", self.attr(C_DIM, True)
             if unknown:
-                return ".", C_DIM
+                return ".", self.attr(C_DIM)
             return " ", 0
 
         # 背景（墙/未知/空地）只依赖地图与画布尺寸，缓存起来避免每帧重采样
@@ -1079,8 +1079,16 @@ def main(args=None) -> None:
         raise SystemExit("当前平台没有 curses；请在 Ubuntu 22.04 的终端中运行。")
 
     saved_stderr, log_stream, log_path = _redirect_stderr()
-    rclpy.init(args=args)
-    node = FishbotPanel()
+    try:
+        rclpy.init(args=args)
+        node = FishbotPanel()
+    except BaseException:
+        # 初始化失败时先恢复 stderr，否则报错只会写进日志文件，终端里看起来“闪退”
+        _restore_stderr(saved_stderr, log_stream)
+        if rclpy.ok():
+            rclpy.shutdown()
+        print(f"面板初始化失败，详细日志：{log_path}")
+        raise
     executor = MultiThreadedExecutor(num_threads=4)
     executor.add_node(node)
 

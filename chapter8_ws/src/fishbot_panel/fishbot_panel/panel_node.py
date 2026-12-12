@@ -778,9 +778,11 @@ class FishbotPanel(Node):
                 raise RuntimeError("规划请求被 Nav2 拒绝")
             response = self._wait_future(goal_handle.get_result_async(), 20.0)
             if response.status != GOAL_SUCCEEDED:
+                # Humble 的 ComputePathToPose.Result 没有 error_code（Iron 起才有）
+                error_code = getattr(response.result, "error_code", "n/a")
                 raise RuntimeError(
                     f"规划失败（status={response.status}, "
-                    f"error_code={response.result.error_code}）"
+                    f"error_code={error_code}）"
                 )
             result_path = response.result.path
             points = [
@@ -869,7 +871,9 @@ class FishbotPanel(Node):
         try:
             response = future.result()
             status = response.status
-            error_code = response.result.error_code
+            # Humble 的 NavigateToPose.Result 只有 std_msgs/Empty，没有 error_code，
+            # 直接访问会抛 AttributeError，导致成功的导航也被标成失败
+            error_code = getattr(response.result, "error_code", "n/a")
         except Exception as exc:  # noqa: BLE001
             with self._lock:
                 if goal_handle is not None and self._nav_goal_handle is not goal_handle:
