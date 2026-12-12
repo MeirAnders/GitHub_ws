@@ -13,6 +13,7 @@ from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
     ExecuteProcess,
+    GroupAction,
     IncludeLaunchDescription,
     TimerAction,
 )
@@ -40,24 +41,37 @@ def generate_launch_description():
     start_panel = IfCondition(LaunchConfiguration("start_panel"))
     open_browser = IfCondition(LaunchConfiguration("open_browser"))
 
-    gazebo = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(desc_pkg, "launch", "gazebo_sim.launch.py")
-        ),
-        launch_arguments={"cmd_vel_topic": cmd_vel_output}.items(),
-        condition=start_sim,
+    # 用 GroupAction(scoped=True) 隔离作用域，避免 gzserver.launch.py 声明的
+    # params_file='' 泄漏到 navigation2.launch.py
+    gazebo = GroupAction(
+        scoped=True,
+        actions=[
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(desc_pkg, "launch", "gazebo_sim.launch.py")
+                ),
+                launch_arguments={"cmd_vel_topic": cmd_vel_output}.items(),
+                condition=start_sim,
+            )
+        ],
     )
 
-    nav2 = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(nav_pkg, "launch", "navigation2.launch.py")
-        ),
-        launch_arguments={
-            "map": LaunchConfiguration("map"),
-            "use_sim_time": use_sim_time,
-            "start_rviz": LaunchConfiguration("start_rviz"),
-        }.items(),
-        condition=start_nav,
+    nav2 = GroupAction(
+        scoped=True,
+        actions=[
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(nav_pkg, "launch", "navigation2.launch.py")
+                ),
+                launch_arguments={
+                    "map": LaunchConfiguration("map"),
+                    "params_file": LaunchConfiguration("nav2_params_file"),
+                    "use_sim_time": use_sim_time,
+                    "start_rviz": LaunchConfiguration("start_rviz"),
+                }.items(),
+                condition=start_nav,
+            )
+        ],
     )
 
     panel = Node(
@@ -69,6 +83,7 @@ def generate_launch_description():
         parameters=[
             os.path.join(panel_pkg, "config", "panel.yaml"),
             {
+                "host": LaunchConfiguration("host"),
                 "port": ParameterValue(port, value_type=int),
                 "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                 "cmd_vel_input": LaunchConfiguration("cmd_vel_input"),
@@ -99,6 +114,7 @@ def generate_launch_description():
                                   description="Nav2 启动时是否同时打开 RViz"),
             DeclareLaunchArgument("open_browser", default_value="true",
                                   description="3 秒后自动用 xdg-open 打开面板"),
+            DeclareLaunchArgument("host", default_value="127.0.0.1"),
             DeclareLaunchArgument("port", default_value="8088"),
             DeclareLaunchArgument("use_sim_time", default_value="true"),
             DeclareLaunchArgument(
@@ -113,6 +129,11 @@ def generate_launch_description():
                 "map",
                 default_value=os.path.join(nav_pkg, "maps", "room.yaml"),
                 description="地图 yaml 路径",
+            ),
+            DeclareLaunchArgument(
+                "nav2_params_file",
+                default_value=os.path.join(nav_pkg, "config", "nav2_params.yaml"),
+                description="Nav2 参数 yaml 路径",
             ),
             gazebo,
             nav2,
